@@ -130,15 +130,20 @@ class License(NetBoxModel):
 
 
 
-     ## Calculate support status based on expiry date. This field is updated on save during create and update.
+    ## Get the critical/warning thresholds (in days) from PLUGINS_CONFIG, defaults are set in __init__.py
+    @staticmethod
+    def get_support_thresholds():
+        plugin_config = getattr(settings, 'PLUGINS_CONFIG', {}).get('netbox_license', {})
+        critical_days = plugin_config.get('SUPPORT_STATUS_CRITICAL_DAYS', 30)
+        warning_days = plugin_config.get('SUPPORT_STATUS_WARNING_DAYS', 90)
+        return critical_days, warning_days
+
+    ## Calculate support status based on expiry date. This field is updated on save during create and update.
     def compute_support_status(self) -> str:
         if not self.expiry_date:
             return "unknown"
 
-        # Get configuration values with defaults
-        plugin_config = getattr(settings, 'PLUGINS_CONFIG', {}).get('netbox_license', {})
-        critical_days = plugin_config.get('SUPPORT_STATUS_CRITICAL_DAYS', 30)
-        warning_days = plugin_config.get('SUPPORT_STATUS_WARNING_DAYS', 90)
+        critical_days, warning_days = self.get_support_thresholds()
 
         delta = (self.expiry_date - timezone.now().date()).days
         if delta < 0:
@@ -181,10 +186,11 @@ class License(NetBoxModel):
 
         if self.expiry_date:
             days_left = (self.expiry_date - today).days
-            
+            _, warning_days = self.get_support_thresholds()
+
             if days_left < 0:
                 color = "danger"
-            elif days_left < 90:
+            elif days_left < warning_days:
                 color = "warning"
             else:
                 color = "success"

@@ -1,53 +1,85 @@
-# from netbox.jobs import JobRunner, system_job
-# from core.choices import JobIntervalChoices
-# from netbox_license.models.license import License
+import uuid
 
-#### !!!!!!!!!!! # This job is currently disabled because it currently updates the status, but does not trigger the required event. Use script instead.
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.db import transaction
 
-# @system_job(interval=JobIntervalChoices.INTERVAL_MINUTELY)
-# class LicenseStatusCheckJob(JobRunner):
-#     """
-#     Job to verify and update license statuses and runs every minute.
-#     """
+from core.exceptions import JobFailed
+from netbox.jobs import JobRunner, system_job
+from utilities.request import NetBoxFakeRequest, apply_request_processors
 
-#     class Meta:
-#         name = "License Status Checker"
+from netbox_license.models.license import License
 
-#     def run(self, *args, **kwargs):
-#         self.logger.info("Starting License Status Check job...")
 
-#         try:
-#             licenses = License.objects.all()
-#             self.logger.info(f"Found {licenses.count()} licenses to check.")
-#             updated_count = 0
-#             for license in licenses:
-#                 new_status = license.compute_status()
-#                 if license.status != new_status:
-#                     self.logger.debug(
-#                         f"License {license.pk}: status changed from {license.status} to {new_status}"
-#                     )
-#                     license.status = new_status
-#                     license.save()
-#                     updated_count += 1
+def _plugin_setting(name, default=None):
+    return getattr(settings, 'PLUGINS_CONFIG', {}).get('netbox_license', {}).get(name, default)
 
-#             self.logger.info(f"License Status Check completed. Updated {updated_count} licenses.")
 
-#         except Exception as e:
-#             # Log the error and re-raise so NetBox marks the job as failed
-#             self.logger.error(f"Error during License Status Check: {repr(e)}")
-#             raise
+def _build_fake_request(user):
+    """
+    NetBox only records change log entries and enqueues events when a request is active.
+    A system job has no request, so we create a fake one tied to the configured user,
+    the same way NetBox does for scripts and other background jobs.
+    """
+    return NetBoxFakeRequest({
+        'id': uuid.uuid4(),
+        'user': user,
+        'META': {},
+        'COOKIES': {},
+        'POST': {},
+        'GET': {},
+        'FILES': {},
+        'method': 'POST',
+        'path': '',
+        'path_info': '',
+    })
 
-# ###### Info:
-# # class JobIntervalChoices(ChoiceSet):
-# #     INTERVAL_MINUTELY = 1
-# #     INTERVAL_HOURLY = 60
-# #     INTERVAL_DAILY = 60 * 24
-# #     INTERVAL_WEEKLY = 60 * 24 * 7
-# #     CHOICES = (
-# #         (INTERVAL_MINUTELY, _('Minutely')),
-# #         (INTERVAL_HOURLY, _('Hourly')),
-# #         (INTERVAL_HOURLY * 12, _('12 hours')),
-# #         (INTERVAL_DAILY, _('Daily')),
-# #         (INTERVAL_WEEKLY, _('Weekly')),
-# #         (INTERVAL_DAILY * 30, _('30 days')),
-# #     )
+
+@system_job(interval=_plugin_setting('SUPPORT_STATUS_JOB_INTERVAL', 60))
+class LicenseSupportStatusJob(JobRunner):
+    """
+    Recalculate the support_status of every license based on its expiry_date.
+    Thresholds come from SUPPORT_STATUS_CRITICAL_DAYS / SUPPORT_STATUS_WARNING_DAYS.
+    """
+
+    class Meta:
+        name = "License Support Status Check"
+
+    def run(self, *args, **kwargs):
+        username = _plugin_setting('SUPPORT_STATUS_JOB_USER')
+
+        if not username:
+            self.logger.warning(
+                "SUPPORT_STATUS_JOB_USER is not set: support statuses will be updated, "
+                "but no change log entries or events will be generated."
+            )
+            self.update_statuses()
+            return
+
+        try:
+            user = get_user_model().objects.get(username=username, is_active=True)
+        except get_user_model().DoesNotExist:
+            self.logger.error(f"SUPPORT_STATUS_JOB_USER '{username}' does not exist or is not active.")
+            raise JobFailed()
+
+        # Activate change logging & event tracking (events are flushed when this block exits)
+        with apply_request_processors(_build_fake_request(user)):
+            self.update_statuses()
+
+    def update_statuses(self):
+        updated = 0
+
+        with transaction.atomic():
+            for license in License.objects.all():
+                new_status = license.compute_support_status()
+                if license.support_status == new_status:
+                    continue
+
+                old_status = license.support_status
+                license.snapshot()  # pre-change data for the change log
+                license.support_status = new_status
+                license.save()
+                updated += 1
+                self.logger.info(f"License {license} (pk={license.pk}): {old_status} -> {new_status}")
+
+        self.logger.info(f"Support status check completed: {updated} license(s) updated.")

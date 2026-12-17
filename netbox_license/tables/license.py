@@ -10,19 +10,19 @@ from ..template_content import LICENSE_EXPIRY_PROGRESSBAR_TABLE
 
 class LicenseTable(NetBoxTable):
     license_type = tables.Column(
-        accessor="license_type.name",
+        accessor="license_type__name",
         linkify=lambda record: record.license_type.get_absolute_url(),
         verbose_name="License Type"
     )
     license_model = tables.Column(
-        accessor='license_type.license_model',
+        accessor='license_type__license_model',
         verbose_name='License Model',
         order_by='license_type__license_model'
     )
     license_key = tables.Column(linkify=True)
 
     product_code = tables.Column(
-        accessor="license_type.product_code",
+        accessor="license_type__product_code",
         order_by="license_type__product_code",
         verbose_name="Product Code"
     )
@@ -37,7 +37,7 @@ class LicenseTable(NetBoxTable):
         verbose_name="Support Status"
     )
     manufacturer = tables.Column(
-        accessor="license_type.manufacturer",
+        accessor="license_type__manufacturer",
         verbose_name="License Manufacturer",
         linkify=True
     )
@@ -48,19 +48,19 @@ class LicenseTable(NetBoxTable):
     )
     parent_license_type = tables.Column(
         verbose_name="Parent License Type",
-        accessor="parent_license.license_type.name",
+        accessor="parent_license__license_type__name",
         linkify=True,
         order_by="parent_license__license_type__name"
     )
 
     volume_type = tables.Column(
-        accessor="license_type.get_volume_type_display",
+        accessor="license_type__get_volume_type_display",
         verbose_name="Volume Type",
         order_by="license_type__volume_type"
     )
 
     volume_relation = tables.Column(
-        accessor="license_type.volume_relation",
+        accessor="license_type__volume_relation",
         verbose_name="Volume Relation",
         order_by="license_type__volume_relation"
     )

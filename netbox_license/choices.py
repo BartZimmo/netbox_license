@@ -87,6 +87,20 @@ class LicenseSupportStatusChoices(ChoiceSet):
     ]
 
 
+class ExpiresInUnitChoices(ChoiceSet):
+    DAYS = 'days'
+    WEEKS = 'weeks'
+    MONTHS = 'months'
+    YEARS = 'years'
+
+    CHOICES = [
+        (DAYS, _('Days')),
+        (WEEKS, _('Weeks')),
+        (MONTHS, _('Months')),
+        (YEARS, _('Years')),
+    ]
+
+
 # ---------- LicenseAssignment ----------
 
 class AssignmentKindChoices(ChoiceSet):

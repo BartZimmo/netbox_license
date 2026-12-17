@@ -1,11 +1,17 @@
+import re
+import calendar
+from datetime import timedelta
+
 import django_filters
+from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.db.models import Q
 from django.db import models
 from netbox_license.models.license import License
 from netbox_license.models.licensetype import LicenseType
-from netbox_license.choices import VolumeTypeChoices, LicenseModelChoices, LicenseSupportStatusChoices, LicenseStatusChoices, LicenseAssignmentChoices
+from netbox_license.choices import VolumeTypeChoices, LicenseModelChoices, LicenseSupportStatusChoices, LicenseStatusChoices, LicenseAssignmentChoices, ExpiresInUnitChoices
 from netbox.filtersets import NetBoxModelFilterSet
+from utilities.filters import MultiValueCharFilter
 from dcim.models import Manufacturer, Device
 from virtualization.models import VirtualMachine, Cluster
 
@@ -45,8 +51,8 @@ class LicenseFilterSet(NetBoxModelFilterSet):
         label="License Key"
     )
 
-    serial_number = django_filters.CharFilter(
-        lookup_expr='icontains',
+    serial_number = MultiValueCharFilter(
+        method='filter_serial_number',
         label="Serial Number"
     )
 
@@ -115,6 +121,19 @@ class LicenseFilterSet(NetBoxModelFilterSet):
 
     purchase_date = django_filters.DateFromToRangeFilter(label="Purchase Date (Between)")
     expiry_date = django_filters.DateFromToRangeFilter(label="Expiry Date (Between)")
+
+    # "Expires in <number> <unit>": licenses expiring between today and today + period.
+    # The unit is read inside filter_expires_in, so its own filter does nothing.
+    expires_in = django_filters.NumberFilter(
+        method='filter_expires_in',
+        label='Expires in'
+    )
+    expires_in_unit = django_filters.ChoiceFilter(
+        method='filter_noop',
+        choices=ExpiresInUnitChoices,
+        label='Expires in (unit)'
+    )
+
     base_license_type_id = django_filters.NumberFilter(method='filter_by_base_license_type')
 
     class Meta:
@@ -148,6 +167,38 @@ class LicenseFilterSet(NetBoxModelFilterSet):
         return queryset.filter(q).distinct().order_by('id')
 
 
+    ### Filter licenses that expire within <expires_in> <expires_in_unit> from today (already expired ones excluded).
+    def filter_expires_in(self, queryset, name, value):
+        if value is None or value < 0:
+            return queryset
+
+        amount = int(value)
+        unit = self.data.get('expires_in_unit') or ExpiresInUnitChoices.DAYS
+        today = timezone.now().date()
+
+        if unit == ExpiresInUnitChoices.WEEKS:
+            end_date = today + timedelta(weeks=amount)
+        elif unit == ExpiresInUnitChoices.MONTHS:
+            end_date = self._add_months(today, amount)
+        elif unit == ExpiresInUnitChoices.YEARS:
+            end_date = self._add_months(today, amount * 12)
+        else:
+            end_date = today + timedelta(days=amount)
+
+        return queryset.filter(expiry_date__gte=today, expiry_date__lte=end_date)
+
+    @staticmethod
+    def _add_months(start, months):
+        # Clamp the day to the last day of the target month (e.g. 31 Jan + 1 month = 28/29 Feb)
+        month_index = start.month - 1 + months
+        year = start.year + month_index // 12
+        month = month_index % 12 + 1
+        day = min(start.day, calendar.monthrange(year, month)[1])
+        return start.replace(year=year, month=month, day=day)
+
+    def filter_noop(self, queryset, name, value):
+        return queryset
+
     def filter_by_base_license_type(self, queryset, name, value):
         try:
             license_type = LicenseType.objects.get(pk=value)
@@ -156,6 +207,17 @@ class LicenseFilterSet(NetBoxModelFilterSet):
         except LicenseType.DoesNotExist:
             return queryset.none()
         return queryset.none()
+
+    def filter_serial_number(self, queryset, name, value):
+        # Accepts multiple values (?serial_number=A&serial_number=B) as well as
+        # comma/whitespace-separated values in one field ("A, B"); matches any of them.
+        terms = [t for v in value for t in re.split(r"[,;\s]+", v) if t]
+        if not terms:
+            return queryset
+        query = Q()
+        for term in terms:
+            query |= Q(serial_number__icontains=term)
+        return queryset.filter(query)
 
     def search(self, queryset, name, value):
         if not value.strip():

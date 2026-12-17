@@ -4,19 +4,22 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "netbox_license"
-version = "2.5.4"
+version = "2.6.0"
 authors = [
   { name="Bart Van der Biest", email="bart@zimmo.be" },
 ]
 description = "Inventory License management in NetBox"
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.10"
 classifiers = [
     "Programming Language :: Python :: 3",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
 ]
 keywords = ["netbox", "netbox-plugin", "License"]
+
+[project.urls]
+"Homepage" = "https://github.com/BartZimmo/netbox_license"
 
 [tool.setuptools]
 include-package-data = true

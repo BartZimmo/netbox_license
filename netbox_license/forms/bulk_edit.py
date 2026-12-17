@@ -84,13 +84,13 @@ class LicenseTypeBulkEditForm(NetBoxModelBulkEditForm):
         label="Description"
     )
 
-    comment = CommentField()
+    comments = CommentField()
 
     class Meta:
         fields = (
             "name", "manufacturer", "product_code", "ean_code",
             "volume_type", "volume_relation", "license_model", "base_license",
-            "purchase_model", "description", "comment", "tags"
+            "purchase_model", "description", "comments", "tags"
         )
 
 
@@ -143,12 +143,12 @@ class LicenseBulkEditForm(NetBoxModelBulkEditForm):
         label="Status"
     )
 
-    comment = CommentField()
+    comments = CommentField()
 
     class Meta:
         fields = [
             "license_type", "description", "volume_limit",
-            "parent_license", "purchase_date", "expiry_date", "status", "comment"
+            "parent_license", "purchase_date", "expiry_date", "status", "comments"
         ]
 # ---------- Assignments ----------
 
@@ -195,7 +195,7 @@ class LicenseAssignmentBulkEditForm(NetBoxModelBulkEditForm):
         label="Description"
     )
 
-    comment = CommentField()
+    comments = CommentField()
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -207,5 +207,5 @@ class LicenseAssignmentBulkEditForm(NetBoxModelBulkEditForm):
     class Meta:
         fields = [
             "license_type", "license", "device", "virtual_machine",
-            "volume", "description", "comment"
+            "volume", "description", "comments"
         ]

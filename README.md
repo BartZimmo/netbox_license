@@ -17,6 +17,12 @@ This guide explains how to use the plugin within the NetBox user interface.
 
 ---
 
+### Compatibility
+
+The current release (2.6.0) requires **NetBox 4.7.x**. See [COMPATIBILITY.md](COMPATIBILITY.md) for which plugin release supports which NetBox version.
+
+---
+
 ### Accessing the Plugin
 
 Once installed, the plugin adds new sections to the NetBox navigation menu:
@@ -107,9 +113,26 @@ On the license detail page, you will see:
 
 ### Tracking License Expiration
 
-- Expiration dates are shown on each license’s detail page.
-- Licenses are automatically marked as **expired** once the expiration date has passed.
-- A built-in job (`check_expiring_licenses.py`) is available to detect expiring licenses. This can be extended to send alerts or generate reports.
+Expiration dates are shown on each license’s detail page. Every license also has a **Support Status**, calculated from its expiry date:
+
+| Support Status | Condition |
+|----------------|-----------|
+| Unknown  | No expiry date set |
+| Good     | Expires in `SUPPORT_STATUS_WARNING_DAYS` days or more (default 90) |
+| Warning  | Expires within `SUPPORT_STATUS_WARNING_DAYS` days |
+| Critical | Expires within `SUPPORT_STATUS_CRITICAL_DAYS` days (default 30) |
+| Expired  | Expiry date has passed |
+
+The support status is updated in two ways:
+
+- **On save**: whenever a license is created or edited.
+- **By a background job**: the system job **License Support Status Check** recalculates the status of all licenses at a fixed interval (default every 60 minutes), so licenses move to *Warning*, *Critical* or *Expired* without anyone editing them. Its runs and logs are visible under **Operations → Jobs**. The job needs a running RQ worker (`python manage.py rqworker`).
+
+#### Notifications on status changes
+
+Every time the support status of a license changes, the plugin fires the custom event type **License Support Status** (`netbox_license.supportstatus`). Create an **Event Rule** for the *License* object type with this event to send a webhook, run a script or create a notification.
+
+For changes made by the background job, events (and change log entries) are only generated when `SUPPORT_STATUS_JOB_USER` is set to an existing, active NetBox user. That user is shown as the author of the change. Without it the job still updates the statuses, but no events are fired and a warning is written to the job log. See [Configuration](#configuration).
 
 ---
 
@@ -143,6 +166,8 @@ You can:
 | License cannot be assigned | Make sure there is available volume and a valid expiration date. |
 | Form doesn't show the expected device/VM | Check if it's already assigned, or if filters are hiding it. |
 | License is shown as expired | Verify the expiration date on the license detail page. |
+| Support status is not updated automatically | Check that an RQ worker is running and look for **License Support Status Check** under **Operations → Jobs**. |
+| Status changes but no event / webhook fires | Set `SUPPORT_STATUS_JOB_USER` to an active user and check that an Event Rule exists for the *License Support Status* event. |
 
 ---
 
@@ -186,7 +211,9 @@ This documentation is intended for developers who want to understand, maintain, 
 |---------------------|---------|
 | `__init__.py`       | Marks the directory as a Python package. |
 | `choices.py`        | Contains enums and choice fields for models and forms. |
-| `jobs.py`           | Defines scheduled or background jobs, such as license expiration checks. |
+| `jobs.py`           | Defines the `LicenseSupportStatusJob` system job that recalculates the support status of all licenses. |
+| `events.py`         | Registers the custom event type `netbox_license.supportstatus`. |
+| `signals.py`        | Enqueues the `netbox_license.supportstatus` event when a license's support status changes. |
 | `navigation.py`     | Integrates the plugin into the NetBox UI menu. |
 | `tables.py`         | Defines table layouts and columns for object list views. |
 | `template_content.py` | Adds additional context to templates via context processors. |
@@ -223,9 +250,6 @@ This documentation is intended for developers who want to understand, maintain, 
 ##### `migrations/`
 - Database migrations for schema creation and updates.
 
-##### `management/commands/`
-- Includes `check_expiring_licenses.py` to identify upcoming expirations.
-
 ##### `templates/netbox_license/`
 - Jinja2 templates for forms, detail views, and list pages.
 
@@ -245,7 +269,7 @@ This documentation is intended for developers who want to understand, maintain, 
 | Templates                | Display content in the NetBox web interface. |
 | Tables                   | Format object list views. |
 | API and GraphQL          | Expose data for integration and automation. |
-| Management Commands      | Automate scheduled and background tasks. |
+| Jobs, Events and Signals | Keep the support status up to date and fire events when it changes. |
 | Navigation and Templates | Integrate the plugin into the NetBox UI. |
 
 ---
@@ -268,7 +292,8 @@ This documentation is intended for developers who want to understand, maintain, 
 PLUGINS = ['netbox_license']
 PLUGINS_CONFIG = {
   'netbox_license': {
-    # Optional plugin settings
+    # Optional plugin settings, see "Configuration" below
+    'SUPPORT_STATUS_JOB_USER': 'admin',
   }
 }
 
@@ -276,4 +301,32 @@ PLUGINS_CONFIG = {
 $ git clone <plugin-url> netbox/netbox_license
 $ pip install -e .
 $ python manage.py migrate
-$ systemctl restart netbox
+$ systemctl restart netbox netbox-rq
+```
+
+### Configuration
+
+All settings are optional and go under `PLUGINS_CONFIG['netbox_license']`.
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `top_level_menu` | `True` | Show the plugin as its own top-level menu instead of under **Plugins**. |
+| `SUPPORT_STATUS_WARNING_DAYS` | `90` | Days before the expiry date at which the support status becomes *Warning*. Also used for the colour of the expiry progress bar. |
+| `SUPPORT_STATUS_CRITICAL_DAYS` | `30` | Days before the expiry date at which the support status becomes *Critical*. |
+| `SUPPORT_STATUS_JOB_INTERVAL` | `60` | Interval in minutes for the **License Support Status Check** system job. Must be an integer. |
+| `SUPPORT_STATUS_JOB_USER` | `None` | Username of an active NetBox user. The job runs as this user, so status changes appear in the change log and fire the `netbox_license.supportstatus` event. When not set, statuses are still updated but no events or change log entries are created. |
+
+Example:
+
+```python
+PLUGINS_CONFIG = {
+    'netbox_license': {
+        'SUPPORT_STATUS_WARNING_DAYS': 60,
+        'SUPPORT_STATUS_CRITICAL_DAYS': 14,
+        'SUPPORT_STATUS_JOB_INTERVAL': 60 * 24,  # daily
+        'SUPPORT_STATUS_JOB_USER': 'admin',
+    },
+}
+```
+
+Changing `SUPPORT_STATUS_JOB_INTERVAL` takes effect after restarting the RQ worker (`netbox-rq`).

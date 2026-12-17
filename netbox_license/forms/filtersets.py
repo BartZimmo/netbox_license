@@ -2,7 +2,7 @@ from django import forms
 from netbox.forms import NetBoxModelFilterSetForm
 from utilities.forms.fields import DynamicModelChoiceField, DynamicModelMultipleChoiceField, CommentField, DynamicChoiceField
 from netbox.api.fields import ChoiceField
-from utilities.forms.rendering import FieldSet
+from utilities.forms.rendering import FieldSet, InlineFields
 from utilities.forms.widgets import DatePicker
 from dcim.models import Manufacturer, Device, DeviceType
 from virtualization.models import VirtualMachine, Cluster
@@ -18,6 +18,7 @@ from ..choices import (
     VolumeRelationChoices,
     LicenseStatusChoices,
     LicenseSupportStatusChoices,
+    ExpiresInUnitChoices,
     AssignmentKindChoices,
     LicenseAssignmentChoices,
 )
@@ -99,10 +100,27 @@ class LicenseFilterForm(NetBoxModelFilterSetForm):
         FieldSet('license_model', 'volume_type', 'license_type_id', name='License Type Info'),
         FieldSet('is_parent_license', 'is_child_license', 'parent_license', 'child_license', 'parent_license_type', name='License Relationship'),
         FieldSet('assignments__device_id', 'assignments__virtual_machine_id', 'assignments__virtual_machine__cluster_id', 'is_assigned', name='Assignment Info'),
-        FieldSet('purchase_date__lte', 'purchase_date__gte', 'expiry_date__lte', 'expiry_date__gte',  name='Dates'),
+        FieldSet(
+            'purchase_date__lte', 'purchase_date__gte', 'expiry_date__lte', 'expiry_date__gte',
+            InlineFields('expires_in', 'expires_in_unit', label='Expires in'),
+            name='Dates'
+        ),
     )
 
     q = forms.CharField(required=False, label='Search')
+
+    expires_in = forms.IntegerField(
+        required=False,
+        min_value=0,
+        label='Expires in',
+        widget=forms.NumberInput(attrs={'placeholder': 'Number'})
+    )
+    expires_in_unit = forms.ChoiceField(
+        required=False,
+        choices=[('', '---------')] + list(ExpiresInUnitChoices),
+        label='Unit',
+        help_text='Defaults to days'
+    )
 
     license_type__manufacturer_id = DynamicModelMultipleChoiceField(
         queryset=Manufacturer.objects.all(),
@@ -111,7 +129,7 @@ class LicenseFilterForm(NetBoxModelFilterSetForm):
     )
 
     license_key = forms.CharField(required=False, label="License Key")
-    serial_number = forms.CharField(required=False, label="Serial Number")
+    serial_number = forms.CharField(required=False, label="Serial Number", help_text="Separate multiple serial numbers with a comma or space")
     name = forms.CharField(required=False, label="Name")
     status = forms.ChoiceField(
         required=False,
@@ -121,7 +139,7 @@ class LicenseFilterForm(NetBoxModelFilterSetForm):
     support_status = forms.MultipleChoiceField(
         required=False,
         label="Support Status",
-        choices=[('', '---------')] + list(LicenseSupportStatusChoices)
+        choices=LicenseSupportStatusChoices
     )
 
     license_model = forms.MultipleChoiceField(

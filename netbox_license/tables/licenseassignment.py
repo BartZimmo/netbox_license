@@ -16,13 +16,13 @@ class LicenseAssignmentTable(NetBoxTable):
         linkify=True
     )
     license_type = tables.Column(
-        accessor='license.license_type',
+        accessor='license__license_type',
         verbose_name='License Type',
         linkify=True,
         order_by='license__license_type__name'
     )
     manufacturer = tables.Column(
-        accessor="license.license_type.manufacturer",
+        accessor="license__license_type__manufacturer",
         verbose_name="License Manufacturer",
         linkify=True
     )
@@ -33,12 +33,12 @@ class LicenseAssignmentTable(NetBoxTable):
         linkify=True
     )
     device_type = tables.Column(
-        accessor="device.device_type",
+        accessor="device__device_type",
         verbose_name="Device Type",
         linkify=True
     )
     device_manufacturer = tables.Column(
-        accessor="device.device_type.manufacturer",
+        accessor="device__device_type__manufacturer",
         verbose_name="Device Manufacturer",
         linkify=True
     )
@@ -50,7 +50,7 @@ class LicenseAssignmentTable(NetBoxTable):
     volume = tables.Column(verbose_name="Volume")
 
     volume_relation = tables.Column(
-        accessor="license.license_type.volume_relation",
+        accessor="license__license_type__volume_relation",
         verbose_name="Volume Relation",
         order_by="license__license_type__volume_relation"
     )
